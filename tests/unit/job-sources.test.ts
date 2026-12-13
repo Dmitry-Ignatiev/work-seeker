@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { normalizeAshby, normalizeGreenhouse, normalizeLever } from '@/server/discovery/ats/boards';
 import { detectJobSource } from '@/server/discovery/ats/detect';
 import { extractJobPostings, jobLocationText } from '@/server/discovery/jsonld';
 import { isIsraelLocation, isRemoteLocation, isRemoteOpenToIsrael } from '@/server/discovery/location';
 import { needsPaste, normalizeUrl } from '@/server/discovery/normalize-url';
+import { jsearch, jsearchLocation } from '@/server/discovery/sources/jsearch';
 import { jobFingerprint, rankJobs, titleMatchesRole, titleSearchWords, wantedSeniority } from '@/server/discovery/ranking';
 import { htmlToText } from '@/server/discovery/text';
 import type { Job } from '@/server/discovery/types';
@@ -232,5 +233,48 @@ describe('ranking', () => {
     expect(rankJobs([hebrew], { query: 'backend', topicalSources })).toHaveLength(1);
     expect(rankJobs([hebrew], { query: 'backend' })).toHaveLength(0);
     expect(rankJobs([wrongRole, rightRole], { query: 'full stack developer', topicalSources }).map(r => r.job)).toEqual([rightRole]);
+  });
+});
+
+describe('JSearch', () => {
+  it('asks search-v2 for jobs in Israel and reads data.jobs', async () => {
+    const fetch = vi.fn().mockResolvedValue(
+      Response.json({
+        data: {
+          jobs: [
+            {
+              job_id: '1',
+              job_title: 'Backend Developer',
+              employer_name: 'Acme',
+              job_apply_link: 'https://example.com/1',
+              job_description: 'Node.js',
+              job_location: 'ראשון לציון, מחוז המרכז',
+              job_country: 'IL',
+            },
+          ],
+          cursor: null,
+        },
+      }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    vi.stubEnv('JSEARCH_API_KEY', 'test-key');
+    try {
+      const jobs = await jsearch.search({ query: 'backend developer', location: 'Berlin' });
+      const url = new URL(fetch.mock.calls[0][0]);
+      expect(url.pathname).toBe('/search-v2');
+      expect(url.searchParams.get('country')).toBe('il');
+      expect(url.searchParams.get('query')).toBe('backend developer in Israel');
+      expect(jobs).toMatchObject([{ id: 'jsearch:1', title: 'Backend Developer', company: 'Acme' }]);
+      expect(isIsraelLocation(jobs[0].location)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('marks an Israeli job as in Israel even when the city name is unknown', () => {
+    expect(jsearchLocation({ job_location: 'אזור', job_country: 'IL' })).toBe('אזור, Israel');
+    expect(jsearchLocation({ job_location: 'Austin, TX', job_country: 'US' })).toBe('Austin, TX');
+    expect(jsearchLocation({ job_is_remote: true })).toBe('Remote');
   });
 });

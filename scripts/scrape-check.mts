@@ -15,8 +15,9 @@ import { remoteok } from '../server/discovery/sources/remoteok';
 config({ path: ['.env.local', '.env'], quiet: true });
 
 let failed = false;
-const line = (ok: boolean, name: string, detail: string) => {
-  if (!ok) failed = true;
+/** `ok` picks the mark; only a `core` source that isn't ok fails the run. */
+const line = (ok: boolean, name: string, detail: string, core = true) => {
+  if (!ok && core) failed = true;
   console.log(`${ok ? '✓' : '✗'} ${name.padEnd(22)} ${detail}`);
 };
 
@@ -52,9 +53,9 @@ async function checkBoards() {
 async function checkFeed(name: string, run: () => Promise<unknown[]>, core = false) {
   try {
     const [jobs, ms] = await timed(run);
-    line(jobs.length > 0 || !core, name, `${jobs.length} jobs in ${ms} ms`);
+    line(jobs.length > 0, name, `${jobs.length} jobs in ${ms} ms`, core);
   } catch (error) {
-    line(!core, name, (error as Error).message);
+    line(false, name, (error as Error).message, core);
   }
 }
 
