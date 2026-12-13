@@ -5,7 +5,7 @@ import { db } from '@/server/db';
 import { detectJobSource } from '@/server/discovery/ats/detect';
 import { fetchBoard, fetchBoardJob, type Ats, type BoardRef, SLUG_PATTERN } from '@/server/discovery/ats/boards';
 import { extractJobPostings, jobLocationText, str } from '@/server/discovery/jsonld';
-import { isIsraelLocation, isRemoteLocation } from '@/server/discovery/location';
+import { isIsraelLocation, isRemoteLocation, isRemoteOpenToIsrael } from '@/server/discovery/location';
 import { FetchBlockedError } from '@/server/discovery/net/safe-fetch';
 import { politeFetch } from '@/server/discovery/net/polite-fetch';
 import { needsPaste, normalizeUrl } from '@/server/discovery/normalize-url';
@@ -81,6 +81,8 @@ export interface SearchJobsInput {
   remoteOnly?: boolean;
   seniority?: Seniority;
   limit?: number;
+  /** Drop jobs posted more than this many days ago. Undefined: any age. */
+  maxAgeDays?: number;
 }
 
 type JobRow = Prisma.JobGetPayload<{ select: typeof summarySelect }>;
@@ -345,13 +347,13 @@ export async function searchJobs(
   });
 
   const wantedPlace = input.location?.trim();
+  const oldest = input.maxAgeDays ? Date.now() - input.maxAgeDays * 86_400_000 : null;
   const filtered = found.filter(job => {
-    if (input.remoteOnly) return job.remote;
-    if (job.remote) return true;
-    if (wantedPlace && !/israel|ישראל/i.test(wantedPlace)) {
-      return job.location.toLowerCase().includes(wantedPlace.toLowerCase()) || isIsraelLocation(job.location);
-    }
-    return isIsraelLocation(job.location);
+    // Too old for what the user picked. Jobs without a date are kept (ranking still prefers fresh ones).
+    if (oldest !== null && job.postedAt && new Date(job.postedAt).getTime() < oldest) return false;
+    if (isIsraelLocation(job.location)) return !input.remoteOnly || job.remote;
+    // Abroad: only remote jobs that someone living in Israel can take ("Remote - USA" can't).
+    return job.remote && isRemoteOpenToIsrael(job.location, job.title);
   });
 
   const ranked = rankJobs(filtered, {

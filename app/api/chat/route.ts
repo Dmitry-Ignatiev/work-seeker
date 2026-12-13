@@ -18,6 +18,8 @@ const bodySchema = z.object({
   messages: z.array(z.unknown()).min(1).max(MAX_MESSAGES),
   /** Sent by a job page: the job its chat is about and the CV the user picked. */
   context: z.object({ jobId: z.string().min(1).max(100), cvId: z.string().min(1).max(100).optional() }).optional(),
+  /** Sent by the search page: "Posted within" in days, or null for any time. */
+  search: z.object({ maxAgeDays: z.number().int().min(1).max(365).nullable() }).optional(),
 });
 
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
@@ -49,7 +51,7 @@ export async function POST(request: Request) {
   try {
     await assertWithinBudget(user.id);
     const focus = parsed.data.context ? await focusFor(user.id, parsed.data.context) : undefined;
-    const agent = await createAssistant(user.id, {}, focus);
+    const agent = await createAssistant(user.id, { maxAgeDays: parsed.data.search?.maxAgeDays ?? undefined }, focus);
     return createAgentUIStreamResponse({
       agent,
       uiMessages: parsed.data.messages,

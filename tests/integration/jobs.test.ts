@@ -83,6 +83,35 @@ describe('jobs service', () => {
       const result = await jobs.searchJobs({ query: 'backend', remoteOnly: true }, { sources });
       expect(result.jobs.map(j => j.remote)).toEqual([true]);
     });
+
+    it('abroad keeps only remote jobs open to Israel, even when a city abroad is asked for', async () => {
+      const sources = [
+        adapter('A', async () => [
+          job({ id: 'jsearch:10', source: 'jsearch', title: 'Backend Engineer', location: 'Berlin, Germany' }),
+          job({ id: 'jsearch:11', source: 'jsearch', title: 'Backend Engineer', location: 'Remote - USA', remote: true }),
+          job({ id: 'jsearch:12', source: 'jsearch', title: 'Backend Engineer (US only)', location: 'Remote', remote: true }),
+          job({ id: 'jsearch:13', source: 'jsearch', title: 'Backend Engineer', location: 'Remote - EMEA', remote: true }),
+          job({ id: 'jsearch:14', source: 'jsearch', title: 'Backend Engineer', location: 'Haifa, Israel' }),
+        ]),
+      ];
+      const result = await jobs.searchJobs({ query: 'backend', location: 'Berlin' }, { sources });
+      expect(result.jobs.map(j => j.location).sort()).toEqual(['Haifa, Israel', 'Remote - EMEA']);
+    });
+
+    it('drops jobs older than the picked age, keeping undated ones', async () => {
+      const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+      const sources = [
+        adapter('A', async () => [
+          job({ id: 'jsearch:20', source: 'jsearch', title: 'Backend Engineer, Payments', postedAt: daysAgo(3) }),
+          job({ id: 'jsearch:21', source: 'jsearch', title: 'Backend Engineer, Search', postedAt: daysAgo(45) }),
+          job({ id: 'jsearch:22', source: 'jsearch', title: 'Backend Engineer, Data' }),
+        ]),
+      ];
+      const recent = await jobs.searchJobs({ query: 'backend', maxAgeDays: 30 }, { sources });
+      expect(recent.jobs.map(j => j.title).sort()).toEqual(['Backend Engineer, Data', 'Backend Engineer, Payments']);
+      const any = await jobs.searchJobs({ query: 'backend' }, { sources });
+      expect(any.jobs).toHaveLength(3);
+    });
   });
 
   describe('company boards', () => {

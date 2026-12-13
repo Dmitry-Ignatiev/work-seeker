@@ -33,6 +33,8 @@ function jobLine(job: JobSummary, index: number): string {
 export interface AssistantToolDeps {
   /** Overrides job sources (tests and E2E use fixtures). */
   search?: SearchDeps;
+  /** The "Posted within" days the user picked on the search page (undefined: any time). */
+  maxAgeDays?: number;
 }
 
 export function createAssistantTools(deps: AssistantToolDeps = {}) {
@@ -46,9 +48,17 @@ export function createAssistantTools(deps: AssistantToolDeps = {}) {
         location: z.string().max(60).optional().describe('City or "Israel". Omit for anywhere in Israel'),
         remoteOnly: z.boolean().optional(),
         seniority: z.enum(['junior', 'mid', 'senior', 'lead']).optional(),
+        postedWithinDays: z
+          .number()
+          .int()
+          .min(1)
+          .max(365)
+          .optional()
+          .describe('Only if the user asks for recent jobs in words ("from the last week" = 7). Otherwise omit'),
       }),
       contextSchema: userContext,
-      execute: async input => searchJobs(input, deps.search),
+      execute: async ({ postedWithinDays, ...input }) =>
+        searchJobs({ ...input, maxAgeDays: postedWithinDays ?? deps.maxAgeDays }, deps.search),
       toModelOutput: ({ output }) => ({
         type: 'text',
         value: [

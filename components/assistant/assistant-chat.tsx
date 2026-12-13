@@ -63,6 +63,30 @@ export function setChatContext(chatKey: string, context: ChatContext) {
   chatContexts.set(chatKey, context);
 }
 
+/** "Posted within" choices on the search page, in days; null = any time. */
+const AGE_CHOICES: { days: number | null; label: string }[] = [
+  { days: 7, label: 'Last 7 days' },
+  { days: 14, label: 'Last 14 days' },
+  { days: 30, label: 'Last 30 days' },
+  { days: 60, label: 'Last 60 days' },
+  { days: null, label: 'Any time' },
+];
+const DEFAULT_MAX_AGE = 30;
+/** The current choice, read when a search message is sent (like chatContexts above). */
+const searchMaxAge: { current: number | null } = { current: DEFAULT_MAX_AGE };
+const MAX_AGE_KEY = 'work-seeker:max-age-days';
+
+function readMaxAge(): number | null {
+  try {
+    const saved = localStorage.getItem(MAX_AGE_KEY);
+    if (saved === 'any') return null;
+    const days = Number(saved);
+    return AGE_CHOICES.some(c => c.days === days) ? days : DEFAULT_MAX_AGE;
+  } catch {
+    return DEFAULT_MAX_AGE;
+  }
+}
+
 function readSaved(storageKey: string): AssistantMessage[] {
   try {
     const saved = sessionStorage.getItem(storageKey);
@@ -88,6 +112,17 @@ function Chat({
   useEffect(() => {
     chatContexts.set(chatKey, context);
   }, [chatKey, context]);
+  // The search page's "Posted within" choice, remembered in this browser and sent with every search message.
+  const isSearch = chatKey === 'search';
+  const [maxAge, setMaxAge] = useState<number | null>(readMaxAge);
+  useEffect(() => {
+    searchMaxAge.current = maxAge;
+    try {
+      localStorage.setItem(MAX_AGE_KEY, maxAge === null ? 'any' : String(maxAge));
+    } catch {
+      // Blocked storage: the choice still applies in this tab.
+    }
+  }, [maxAge]);
   // The history of this chat survives leaving the page (e.g. to a job and back) within this tab.
   const storageKey = `${CHAT_STORAGE_PREFIX}${chatKey}`;
   const [initialMessages] = useState(() => readSaved(storageKey));
@@ -97,7 +132,10 @@ function Chat({
         api: '/api/chat',
         body: () => {
           const current = chatContexts.get(chatKey);
-          return current ? { context: current } : {};
+          return {
+            ...(current ? { context: current } : {}),
+            ...(chatKey === 'search' ? { search: { maxAgeDays: searchMaxAge.current } } : {}),
+          };
         },
       }),
   );
@@ -229,37 +267,58 @@ function Chat({
       <div ref={bottomRef} />
 
       <form
-        className="sticky bottom-0 mt-auto flex items-end gap-2 border-t bg-background/95 py-3 backdrop-blur"
+        className="sticky bottom-0 mt-auto flex flex-col gap-2 border-t bg-background/95 py-3 backdrop-blur"
         onSubmit={event => {
           event.preventDefault();
           send(input);
         }}
       >
-        <Textarea
-          ref={inputRef}
-          aria-label="Message"
-          dir="auto"
-          value={input}
-          onChange={event => setInput(event.target.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              send(input);
-            }
-          }}
-          placeholder={placeholder}
-          rows={1}
-          className="max-h-40 min-h-10 resize-none"
-        />
-        {busy ? (
-          <Button type="button" size="icon" variant="outline" onClick={() => stop()} aria-label="Stop">
-            <SquareIcon />
-          </Button>
-        ) : (
-          <Button type="submit" size="icon" aria-label="Send" disabled={!input.trim()}>
-            <ArrowUpIcon />
-          </Button>
+        {isSearch && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <label className="flex items-center gap-1.5">
+              Posted within
+              <select
+                className="h-7 rounded-full border bg-card px-2 text-xs text-foreground"
+                value={maxAge === null ? 'any' : String(maxAge)}
+                onChange={event => setMaxAge(event.target.value === 'any' ? null : Number(event.target.value))}
+              >
+                {AGE_CHOICES.map(choice => (
+                  <option key={choice.label} value={choice.days === null ? 'any' : String(choice.days)}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span>Jobs abroad: remote only</span>
+          </div>
         )}
+        <div className="flex items-end gap-2">
+          <Textarea
+            ref={inputRef}
+            aria-label="Message"
+            dir="auto"
+            value={input}
+            onChange={event => setInput(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                send(input);
+              }
+            }}
+            placeholder={placeholder}
+            rows={1}
+            className="max-h-40 min-h-10 resize-none"
+          />
+          {busy ? (
+            <Button type="button" size="icon" variant="outline" onClick={() => stop()} aria-label="Stop">
+              <SquareIcon />
+            </Button>
+          ) : (
+            <Button type="submit" size="icon" aria-label="Send" disabled={!input.trim()}>
+              <ArrowUpIcon />
+            </Button>
+          )}
+        </div>
       </form>
     </div>
   );

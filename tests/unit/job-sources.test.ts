@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { normalizeAshby, normalizeGreenhouse, normalizeLever } from '@/server/discovery/ats/boards';
 import { detectJobSource } from '@/server/discovery/ats/detect';
 import { extractJobPostings, jobLocationText } from '@/server/discovery/jsonld';
-import { isIsraelLocation, isRemoteLocation } from '@/server/discovery/location';
+import { isIsraelLocation, isRemoteLocation, isRemoteOpenToIsrael } from '@/server/discovery/location';
 import { needsPaste, normalizeUrl } from '@/server/discovery/normalize-url';
 import { jobFingerprint, rankJobs, titleMatchesRole, titleSearchWords, wantedSeniority } from '@/server/discovery/ranking';
 import { htmlToText } from '@/server/discovery/text';
@@ -128,6 +128,18 @@ describe('URLs and locations', () => {
     for (const loc of ['London', 'New York, NY', 'Remote - US']) expect(isIsraelLocation(loc)).toBe(false);
     expect(isRemoteLocation('Remote - EMEA')).toBe(true);
     expect(isRemoteLocation('Tel Aviv')).toBe(false);
+  });
+
+  it('keeps remote jobs abroad only when someone in Israel can take them', () => {
+    for (const loc of ['Remote', 'Remote job', 'Anywhere in the World', 'Worldwide', 'Remote - EMEA', 'Remote, Israel']) {
+      expect(isRemoteOpenToIsrael(loc)).toBe(true);
+    }
+    for (const loc of ['United States - Remote', 'Remote - USA', 'Remote (US)', 'Remote · United States', 'Remote - Australia', 'Remote - Europe', 'Homeoffice']) {
+      expect(isRemoteOpenToIsrael(loc)).toBe(false);
+    }
+    expect(isRemoteOpenToIsrael('Remote', 'UI Engineer (Based in CA or NC only)')).toBe(false);
+    expect(isRemoteOpenToIsrael('Remote', 'Senior Engineer (US-based)')).toBe(false);
+    expect(isRemoteOpenToIsrael('Remote', 'Backend Engineer - Remote Only')).toBe(true);
   });
 
   it('decodes hex entities', () => {
