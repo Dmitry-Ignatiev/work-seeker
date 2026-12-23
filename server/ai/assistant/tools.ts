@@ -51,9 +51,16 @@ export function createAssistantTools(deps: AssistantToolDeps = {}) {
           .enum(JOB_SITES)
           .optional()
           .describe('Only when the user asks for jobs from one job site (LinkedIn, Glassdoor, GotFriends…); omit to search everywhere'),
+        postedWithinDays: z
+          .number()
+          .int()
+          .min(1)
+          .max(365)
+          .optional()
+          .describe('Only when the user asks for recent jobs ("from the last week" = 7); omit otherwise'),
       }),
       contextSchema: userContext,
-      execute: async input => searchJobs(input, deps.search),
+      execute: async ({ postedWithinDays, ...input }) => searchJobs({ ...input, maxAgeDays: postedWithinDays }, deps.search),
       toModelOutput: ({ output }) => ({
         type: 'text',
         value: [

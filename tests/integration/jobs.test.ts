@@ -42,6 +42,20 @@ describe('jobs service', () => {
   });
 
   describe('searchJobs', () => {
+    it('drops jobs older than the asked age, keeping undated ones', async () => {
+      const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+      const sources = [
+        adapter('A', async () => [
+          job({ id: 'jsearch:20', source: 'jsearch', title: 'Backend Engineer, Payments', postedAt: daysAgo(3) }),
+          job({ id: 'jsearch:21', source: 'jsearch', title: 'Backend Engineer, Search', postedAt: daysAgo(45) }),
+          job({ id: 'jsearch:22', source: 'jsearch', title: 'Backend Engineer, Data', postedAt: undefined }),
+        ]),
+      ];
+      const recent = await jobs.searchJobs({ query: 'backend', maxAgeDays: 7 }, { sources });
+      expect(recent.jobs.map(j => j.title).sort()).toEqual(['Backend Engineer, Data', 'Backend Engineer, Payments']);
+      expect((await jobs.searchJobs({ query: 'backend' }, { sources })).jobs).toHaveLength(3);
+    });
+
     it('merges sources, keeps Israeli roles, leaves remote ones out unless asked, dedupes, and saves', async () => {
       const telAviv = job({ id: 'jsearch:1', source: 'jsearch', postedAt: '2026-11-05T00:00:00Z' });
       const london = job({ id: 'jsearch:2', source: 'jsearch', location: 'London' });
