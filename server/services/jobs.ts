@@ -85,6 +85,8 @@ export interface SearchJobsInput {
   limit?: number;
   /** Only listings from this job site (through Google for Jobs). */
   site?: JobSite;
+  /** Drop jobs posted more than this many days ago. Jobs without a date are kept. */
+  maxAgeDays?: number;
 }
 
 type JobRow = Prisma.JobGetPayload<{ select: typeof summarySelect }>;
@@ -358,7 +360,10 @@ export async function searchJobs(
   const wantedPlace = input.location?.trim();
   // Remote roles only when asked for; otherwise only on-site/hybrid roles in the place asked for (or Israel).
   const remoteWanted = input.remoteOnly || asksForRemote(wantedPlace);
-  let filtered = found.filter(job => {
+  // Before the place filter, so an empty city still widens to recent jobs elsewhere.
+  const oldest = input.maxAgeDays ? Date.now() - input.maxAgeDays * 86_400_000 : null;
+  const recent = oldest === null ? found : found.filter(job => !job.postedAt || new Date(job.postedAt).getTime() >= oldest);
+  let filtered = recent.filter(job => {
     if (input.site && !isFromSite(job.url, input.site)) return false;
     if (remoteWanted) return job.remote;
     if (job.remote) return false;
@@ -368,7 +373,7 @@ export async function searchJobs(
   // and say so, rather than an empty result.
   let widenedFrom: string | undefined;
   if (filtered.length === 0 && wantedPlace && !remoteWanted && !locationMatchesPlace(wantedPlace, 'Israel')) {
-    filtered = found.filter(job => !job.remote && isIsraelLocation(job.location) && (!input.site || isFromSite(job.url, input.site)));
+    filtered = recent.filter(job => !job.remote && isIsraelLocation(job.location) && (!input.site || isFromSite(job.url, input.site)));
     if (filtered.length > 0) widenedFrom = wantedPlace;
   }
 

@@ -1,5 +1,11 @@
 /** Bump when the instructions change, so eval results and the AiRun ledger can be compared per version. */
-export const ASSISTANT_PROMPT_VERSION = 'assistant-v9';
+export const ASSISTANT_PROMPT_VERSION = 'assistant-v10';
+
+/** Sent apart from the fixed instructions, so those stay cached. The users are in Israel: their date, not the server's. */
+export function todayInstructions(now = new Date()): string {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(now);
+  return `Today's date is ${today}. When the user asks for recent jobs, search again with postedWithinDays.`;
+}
 
 /** The job (and CV) a job page's chat is about. Titles come from listings, so they're cleaned and quoted. */
 export interface JobFocus {
