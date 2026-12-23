@@ -1,6 +1,6 @@
 'use client';
 
-import { FileTextIcon, MessageSquareIcon } from 'lucide-react';
+import { ClipboardPasteIcon, FileTextIcon, MessageSquareIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Suspense } from 'react';
@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 
 export const NAV_ITEMS = [
   { href: '/assistant', label: 'Chat', icon: MessageSquareIcon },
+  { href: '/paste', label: 'Paste a job', icon: ClipboardPasteIcon },
   { href: '/my-cvs', label: 'CVs', icon: FileTextIcon },
 ] as const;
 
@@ -43,7 +44,7 @@ function NavLinks({ pathname }: { pathname: string | null }) {
             )}
           >
             <Icon className="size-4" aria-hidden />
-            <span className="hidden sm:inline">{label}</span>
+            <span className="sr-only sm:not-sr-only">{label}</span>
           </Link>
         );
       })}
