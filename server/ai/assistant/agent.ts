@@ -4,7 +4,7 @@ import { isStepCount, ToolLoopAgent, type InferAgentUIMessage, type LanguageMode
 import { db } from '@/server/db';
 import { hashInput } from '../run';
 import { modelFor } from '../models';
-import { ASSISTANT_INSTRUCTIONS, ASSISTANT_PROMPT_VERSION, jobFocusInstructions, type JobFocus } from './prompt';
+import { ASSISTANT_INSTRUCTIONS, ASSISTANT_PROMPT_VERSION, jobFocusInstructions, todayInstructions, type JobFocus } from './prompt';
 import { createAssistantTools, type AssistantToolDeps } from './tools';
 
 export const MAX_STEPS = 10;
@@ -28,6 +28,7 @@ function buildAgent(
     instructions: [
       // Same instructions on every call: cached by Anthropic (about 10% of the price from the second call).
       { role: 'system', content: ASSISTANT_INSTRUCTIONS, providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } } },
+      { role: 'system', content: todayInstructions() },
       // On a job page: which job and CV this chat is about.
       ...(focus ? [{ role: 'system' as const, content: jobFocusInstructions(focus) }] : []),
     ],

@@ -22,6 +22,7 @@ export const config = {
     '/my-cvs/:path*',
     '/searches/:path*',
     '/assistant/:path*',
+    '/paste/:path*',
     '/recovery-code/:path*',
   ],
 };
