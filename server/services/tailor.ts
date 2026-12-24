@@ -6,6 +6,7 @@ import { collectLinks, headerLinks, parseStoredLinks } from '@/server/cv/links';
 import { buildCvDocx, restorePlaceholders, type ContactItem } from '@/server/tailor/docx';
 import { lengthLimits } from '@/server/tailor/fit';
 import { templateLayout } from '@/server/tailor/fallback-layout';
+import { fitTightening, tightenLayout } from '@/server/tailor/fit-pages';
 import { buildLayoutDocx } from '@/server/tailor/layout-docx';
 import { buildLayoutPdf } from '@/server/tailor/layout-pdf';
 import type { CvFileFormat } from '@/server/download';
@@ -280,7 +281,7 @@ export async function getTailoredCvForDownload(userId: string, id: string) {
       content: true,
       changes: true,
       job: { select: { title: true, company: true } },
-      cv: { select: { textContent: true, links: true, layout: true, structure: true } },
+      cv: { select: { textContent: true, links: true, layout: true, structure: true, pageCount: true } },
       user: { select: { name: true } },
     },
   });
@@ -304,6 +305,8 @@ export async function getTailoredCvForDownload(userId: string, id: string) {
     structure,
     /** The original page layout, when the PDF's could be read. */
     layout: parseStoredLayout(row.cv.layout),
+    /** The uploaded CV's page count: the tailored one shouldn't be longer. */
+    pageCount: Math.max(1, row.cv.pageCount),
     changes: (row.changes as unknown as TailorChange[]).map(c => ({ before: c.before, after: c.after })),
     skills: originalSkills,
     addedSkills: structure.skills.filter(s => !originalSkills.includes(s)),
@@ -324,22 +327,29 @@ export async function renderTailoredCv(
   const cv = await getTailoredCvForDownload(userId, id);
   const build = format === 'pdf' ? buildLayoutPdf : buildLayoutDocx;
   if (cv.layout) {
-    const { buffer, unplaced } = await build({
+    const input = {
       layout: cv.layout,
       edits: cv.changes,
       addedSkills: cv.addedSkills,
       skills: cv.skills,
-      normalize: text => redactPii(text, { names: [cv.name] }).text,
-      restore: text => restorePlaceholders(text, cv.name),
+      normalize: (text: string) => redactPii(text, { names: [cv.name] }).text,
+      restore: (text: string) => restorePlaceholders(text, cv.name),
       title: cv.fileName,
-    });
+    };
+    const layout = tightenLayout(cv.layout, await fitTightening(input, cv.pageCount));
+    const { buffer, unplaced } = await build({ ...input, layout });
     if (unplaced === 0) return { buffer, fileName: cv.fileName, usedLayout: true };
   }
+  const template = { layout: templateLayout(cv), edits: [], title: cv.fileName };
+  const fit = await fitTightening(template, cv.pageCount);
+  const shrunk = { ...template, layout: tightenLayout(template.layout, fit) };
   if (format === 'pdf') {
-    const { buffer } = await buildLayoutPdf({ layout: templateLayout(cv), edits: [], title: cv.fileName });
+    const { buffer } = await buildLayoutPdf(shrunk);
     return { buffer, fileName: cv.fileName, usedLayout: false };
   }
-  return { buffer: await buildCvDocx(cv), fileName: cv.fileName, usedLayout: false };
+  // The template's own DOCX has a fixed size; when it would run over, the tightened layout is used instead.
+  const buffer = fit.gaps === 1 && fit.scale === 1 ? await buildCvDocx(cv) : (await buildLayoutDocx(shrunk)).buffer;
+  return { buffer, fileName: cv.fileName, usedLayout: false };
 }
 
 /** Records experience the user confirmed in chat (after clicking approve), so tailoring may use it. */
