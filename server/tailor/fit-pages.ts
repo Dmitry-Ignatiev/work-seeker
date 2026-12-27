@@ -2,7 +2,7 @@ import 'server-only';
 import { PDFDocument } from 'pdf-lib';
 import type { CvLayout, LayoutParagraph, LayoutRun } from '@/server/cv/layout';
 import type { LayoutDocxInput } from './layout-docx';
-import { buildLayoutPdf, PdfNotSupportedError } from './layout-pdf';
+import { buildLayoutPdf } from './layout-pdf';
 
 /**
  * Fits a tailored CV into a number of pages (the app asks for one). Gentlest first: blank space, then margins,
@@ -71,35 +71,30 @@ export function tightenLayout(layout: CvLayout, { gaps, scale, narrow }: Tighten
 /** The CV's layout, changed as little as needed for the CV, with its edits, to take at most `maxPages` pages. */
 export async function fitToPages(input: LayoutDocxInput, maxPages: number): Promise<CvLayout> {
   const measure = async (layout: CvLayout) => {
-    const { buffer, unplaced } = await buildLayoutPdf({ ...input, layout });
+    const { buffer, unplaced } = await buildLayoutPdf({ ...input, layout, measureOnly: true });
     return { fits: (await PDFDocument.load(buffer)).getPageCount() <= maxPages, unplaced };
   };
-  try {
-    for (const step of STEPS) {
-      const layout = tightenLayout(input.layout, step);
-      if ((await measure(layout)).fits) return layout;
-    }
-
-    let source = input.layout;
-    const last = STEPS.at(-1)!;
-    const { unplaced } = await measure(tightenLayout(source, last));
-    // Bullets after the first of their block, from the end of the CV upwards.
-    const extras = source.paragraphs.filter((p, i, all) => p.bullet && all[i - 1]?.bullet).reverse();
-    for (const bullet of extras) {
-      const without = { ...source, paragraphs: source.paragraphs.filter(p => p !== bullet) };
-      const result = await measure(tightenLayout(without, last));
-      if (result.unplaced > unplaced) continue; // it holds a tailored change
-      source = without;
-      if (result.fits) return tightenLayout(source, last);
-    }
-
-    for (const step of LAST_STEPS) {
-      const layout = tightenLayout(source, step);
-      if ((await measure(layout)).fits) return layout;
-    }
-    return tightenLayout(source, LAST_STEPS.at(-1)!);
-  } catch (error) {
-    if (error instanceof PdfNotSupportedError) return input.layout; // Hebrew: pages can't be measured here
-    throw error;
+  for (const step of STEPS) {
+    const layout = tightenLayout(input.layout, step);
+    if ((await measure(layout)).fits) return layout;
   }
+
+  let source = input.layout;
+  const last = STEPS.at(-1)!;
+  const { unplaced } = await measure(tightenLayout(source, last));
+  // Bullets after the first of their block, from the end of the CV upwards.
+  const extras = source.paragraphs.filter((p, i, all) => p.bullet && all[i - 1]?.bullet).reverse();
+  for (const bullet of extras) {
+    const without = { ...source, paragraphs: source.paragraphs.filter(p => p !== bullet) };
+    const result = await measure(tightenLayout(without, last));
+    if (result.unplaced > unplaced) continue; // it holds a tailored change
+    source = without;
+    if (result.fits) return tightenLayout(source, last);
+  }
+
+  for (const step of LAST_STEPS) {
+    const layout = tightenLayout(source, step);
+    if ((await measure(layout)).fits) return layout;
+  }
+  return tightenLayout(source, LAST_STEPS.at(-1)!);
 }

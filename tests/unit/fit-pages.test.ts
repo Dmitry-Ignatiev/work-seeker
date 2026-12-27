@@ -64,3 +64,14 @@ describe('fitting a CV into one page', () => {
     expect(await pages(fitted)).toBe(1);
   });
 });
+
+describe('fitting a Hebrew CV into one page', () => {
+  it('measures and fits it, while the Hebrew text stays as written', async () => {
+    const line = 'פיתוח מערכות אבטחה וניטור רשתות בסביבת ענן';
+    const layout = plainTextLayout(Array.from({ length: 80 }, () => line).join('\n'));
+    const fitted = await fitToPages({ layout, edits: [] }, 1);
+    expect((await PDFDocument.load((await buildLayoutPdf({ layout: fitted, edits: [], measureOnly: true })).buffer)).getPageCount()).toBe(1);
+    expect(size(fitted)).toBeLessThan(size(layout));
+    expect(fitted.paragraphs[0]!.runs[0]!.text).toBe(line);
+  });
+});

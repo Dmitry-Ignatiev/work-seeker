@@ -102,6 +102,8 @@ export function toWinAnsi(text: string): string {
 }
 
 const HEBREW = /[֐-׿]/;
+/** Vowel marks take no width; every Hebrew letter counts as an average Latin one. */
+const standIn = (text: string) => text.replace(/[\u0591-\u05c7]/g, '').replace(/[\u05d0-\u05ea]/g, 'n');
 const LINK_COLOR = rgb(0x05 / 255, 0x63 / 255, 0xc1 / 255);
 const SAFE_URL = /^(https?:|mailto:)/i;
 const MIN_SQUEEZE = 0.86;
@@ -119,10 +121,17 @@ interface Piece {
   icon?: { image: PDFImage; size: number };
 }
 
-export async function buildLayoutPdf(input: LayoutDocxInput & { title?: string }): Promise<LayoutDocxResult> {
+/**
+ * `measureOnly` is for counting pages: Hebrew is laid out with stand-in letters (at least as wide, so the count
+ * errs on the long side) and the result must never be given to anyone.
+ */
+export async function buildLayoutPdf(
+  input: LayoutDocxInput & { title?: string; measureOnly?: boolean },
+): Promise<LayoutDocxResult> {
   const { layout } = input;
   const { paragraphs, unplaced } = applyEdits(input);
-  if (layout.rtl || paragraphs.some(p => p.runs.some(r => HEBREW.test(r.text)))) throw new PdfNotSupportedError();
+  const hebrew = layout.rtl || paragraphs.some(p => [...p.runs, ...(p.aside ?? [])].some(r => HEBREW.test(r.text)));
+  if (hebrew && !input.measureOnly) throw new PdfNotSupportedError();
 
   const doc = await PDFDocument.create();
   doc.setCreator('Work Seeker');
@@ -162,7 +171,7 @@ export async function buildLayoutPdf(input: LayoutDocxInput & { title?: string }
       const url = run.url && SAFE_URL.test(run.url) ? run.url : undefined;
       const kind = run.icon ? iconKind(runs, i) : null;
       if (kind) pending = { image: await imageFor(kind), size: run.icon! };
-      for (const token of toWinAnsi(run.text).split(/(\s+)/)) {
+      for (const token of toWinAnsi(input.measureOnly ? standIn(run.text) : run.text).split(/(\s+)/)) {
         if (!token) continue;
         const space = /^\s+$/.test(token);
         const text = space ? ' ' : token;
