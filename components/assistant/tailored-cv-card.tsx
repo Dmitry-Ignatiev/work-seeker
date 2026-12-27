@@ -46,6 +46,9 @@ export function TailoredCvCard({ result }: { result: TailorResult }) {
           <p className="text-sm text-muted-foreground" dir="auto">
             {result.job.company} · from your CV “{result.cvLabel}”
           </p>
+          <p className="text-xs text-muted-foreground">
+            Downloads are one page. A long CV gets smaller text, and may leave out some older bullet points.
+          </p>
           {result.layout === 'MULTI_COLUMN' && (
             <p className="text-xs text-muted-foreground">Your PDF has two columns, so the download is a single-column version.</p>
           )}

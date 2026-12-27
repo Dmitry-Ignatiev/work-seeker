@@ -177,6 +177,7 @@ export async function buildLayoutDocx(input: LayoutDocxInput): Promise<LayoutDoc
       italics: r.italic,
       color: r.url ? LINK_COLOR : undefined,
       underline: r.url ? {} : undefined,
+      rightToLeft: layout.rtl || undefined,
     });
     return r.url ? new ExternalHyperlink({ link: r.url, children: [text] }) : text;
   };
@@ -216,7 +217,9 @@ export async function buildLayoutDocx(input: LayoutDocxInput): Promise<LayoutDoc
     seenPages.add(p.page);
     return new Paragraph({
       children: kids,
-      alignment: ALIGN[p.align],
+      bidirectional: layout.rtl || undefined,
+      // In a right-to-left paragraph "start" is the right-hand side.
+      alignment: layout.rtl && p.align === 'right' ? AlignmentType.START : ALIGN[p.align],
       indent,
       tabStops: tabStops.length > 0 ? tabStops : undefined,
       pageBreakBefore: newPage || undefined,

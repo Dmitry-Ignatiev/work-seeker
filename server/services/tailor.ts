@@ -6,7 +6,7 @@ import { collectLinks, headerLinks, parseStoredLinks } from '@/server/cv/links';
 import { buildCvDocx, restorePlaceholders, type ContactItem } from '@/server/tailor/docx';
 import { lengthLimits } from '@/server/tailor/fit';
 import { templateLayout } from '@/server/tailor/fallback-layout';
-import { fitTightening, tightenLayout } from '@/server/tailor/fit-pages';
+import { fitToPages } from '@/server/tailor/fit-pages';
 import { buildLayoutDocx } from '@/server/tailor/layout-docx';
 import { buildLayoutPdf } from '@/server/tailor/layout-pdf';
 import type { CvFileFormat } from '@/server/download';
@@ -281,7 +281,7 @@ export async function getTailoredCvForDownload(userId: string, id: string) {
       content: true,
       changes: true,
       job: { select: { title: true, company: true } },
-      cv: { select: { textContent: true, links: true, layout: true, structure: true, pageCount: true } },
+      cv: { select: { textContent: true, links: true, layout: true, structure: true } },
       user: { select: { name: true } },
     },
   });
@@ -305,8 +305,6 @@ export async function getTailoredCvForDownload(userId: string, id: string) {
     structure,
     /** The original page layout, when the PDF's could be read. */
     layout: parseStoredLayout(row.cv.layout),
-    /** The uploaded CV's page count: the tailored one shouldn't be longer. */
-    pageCount: Math.max(1, row.cv.pageCount),
     changes: (row.changes as unknown as TailorChange[]).map(c => ({ before: c.before, after: c.after })),
     skills: originalSkills,
     addedSkills: structure.skills.filter(s => !originalSkills.includes(s)),
@@ -314,9 +312,12 @@ export async function getTailoredCvForDownload(userId: string, id: string) {
   };
 }
 
+/** A tailored CV is never longer than this. */
+const MAX_PAGES = 1;
+
 /**
  * The tailored CV as a DOCX or PDF: rebuilt from the user's own layout when the PDF's was readable, so it keeps
- * their design, wording and page count; otherwise the clean template. An edit that can't be placed in the layout
+ * their design and wording; otherwise the clean template. Either way it is fitted to one page. An edit that can't be placed in the layout
  * means the template is used, so no accepted change is ever lost. Both formats place the edits the same way.
  */
 export async function renderTailoredCv(
@@ -336,19 +337,18 @@ export async function renderTailoredCv(
       restore: (text: string) => restorePlaceholders(text, cv.name),
       title: cv.fileName,
     };
-    const layout = tightenLayout(cv.layout, await fitTightening(input, cv.pageCount));
+    const layout = await fitToPages(input, MAX_PAGES);
     const { buffer, unplaced } = await build({ ...input, layout });
     if (unplaced === 0) return { buffer, fileName: cv.fileName, usedLayout: true };
   }
   const template = { layout: templateLayout(cv), edits: [], title: cv.fileName };
-  const fit = await fitTightening(template, cv.pageCount);
-  const shrunk = { ...template, layout: tightenLayout(template.layout, fit) };
+  const shrunk = { ...template, layout: await fitToPages(template, MAX_PAGES) };
   if (format === 'pdf') {
     const { buffer } = await buildLayoutPdf(shrunk);
     return { buffer, fileName: cv.fileName, usedLayout: false };
   }
   // The template's own DOCX has a fixed size; when it would run over, the tightened layout is used instead.
-  const buffer = fit.gaps === 1 && fit.scale === 1 ? await buildCvDocx(cv) : (await buildLayoutDocx(shrunk)).buffer;
+  const buffer = shrunk.layout === template.layout ? await buildCvDocx(cv) : (await buildLayoutDocx(shrunk)).buffer;
   return { buffer, fileName: cv.fileName, usedLayout: false };
 }
 
